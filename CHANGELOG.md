@@ -5,6 +5,8 @@
 - Android with Flutter 3.52: `MediaQuery` view insets follow a dragged keyboard again.
 - Android: `targetHeight` and `phase` now update when the keyboard starts moving instead of after
   it stops, and `targetHeight` follows an open keyboard that is resized.
+- Android: in apps that do not draw behind the navigation bar, content no longer sits too high
+  during an interactive dismiss and drops when the finger lifts.
 
 ## 0.1.1
 
