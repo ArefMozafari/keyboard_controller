@@ -35,6 +35,10 @@ class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
     private var controller: WindowInsetsAnimationController? = null
     private var controlPending = false
 
+    // Pixels between the content's bottom and the window's: controller insets count from the window, Flutter's from
+    // the content, so they differ when the app does not draw behind the navigation bar.
+    private var controlledInsetOffset = 0
+
     private val density: Float
         get() = activity?.resources?.displayMetrics?.density ?: 1f
 
@@ -76,8 +80,9 @@ class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
             "setControlledInset" -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val height = call.argument<Number>("height")?.toFloat() ?: 0f
+                    val pixels = (height * density).roundToInt()
                     controller?.setInsetsAndAlpha(
-                        Insets.of(0, 0, 0, (height * density).roundToInt()),
+                        Insets.of(0, 0, 0, if (pixels > 0) pixels + controlledInsetOffset else 0),
                         1f,
                         0f,
                     )
@@ -115,9 +120,11 @@ class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
                 override fun onReady(animationController: WindowInsetsAnimationController, types: Int) {
                     controller = animationController
                     controlPending = false
+                    val shown = animationController.shownStateInsets.bottom
+                    controlledInsetOffset = contentGapToWindowBottom()
                     if (!replied) {
                         replied = true
-                        result.success(animationController.shownStateInsets.bottom / density.toDouble())
+                        result.success((shown - controlledInsetOffset) / density.toDouble())
                     }
                 }
 
@@ -145,6 +152,14 @@ class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
             controlPending = false
             result.success(null)
         }
+    }
+
+    private fun contentGapToWindowBottom(): Int {
+        val window = activity?.window ?: return 0
+        val content = window.findViewById<View>(android.R.id.content) ?: return 0
+        val location = IntArray(2)
+        content.getLocationInWindow(location)
+        return (window.decorView.height - (location[1] + content.height)).coerceAtLeast(0)
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
