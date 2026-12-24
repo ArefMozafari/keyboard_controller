@@ -25,8 +25,8 @@ import kotlin.math.roundToInt
  * Drives the Android keyboard for interactive dismiss and reports where it is heading.
  *
  * Position during a drag comes from Dart, which asks for each inset; the engine already reflects
- * controlled insets in `viewInsets`. Target heights come from a 0×0 view's insets animation
- * callback, so the FlutterView's own callback is never replaced.
+ * controlled insets in `viewInsets`. Target heights come from a 0×0 view's insets listeners, so
+ * the FlutterView's own are never replaced.
  */
 class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
     private lateinit var channel: MethodChannel
@@ -38,6 +38,9 @@ class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
     // Pixels between the content's bottom and the window's: controller insets count from the window, Flutter's from
     // the content, so they differ when the app does not draw behind the navigation bar.
     private var controlledInsetOffset = 0
+
+    // The last target sent to Dart, in pixels.
+    private var reportedHeight = 0
 
     private val density: Float
         get() = activity?.resources?.displayMetrics?.density ?: 1f
@@ -175,10 +178,37 @@ class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
         return (window.decorView.height - (location[1] + content.height)).coerceAtLeast(0)
     }
 
+    /** Returns the height the keyboard rests at in pixels above the content's bottom, or 0 when hidden. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun restingKeyboardHeight(view: View): Int {
+        val insets = view.rootWindowInsets ?: return 0
+        if (!insets.isVisible(WindowInsets.Type.ime())) return 0
+        // Root insets count from the window's bottom too.
+        return (insets.getInsets(WindowInsets.Type.ime()).bottom - contentGapToWindowBottom()).coerceAtLeast(0)
+    }
+
+    private fun reportTarget(height: Int, durationMs: Long) {
+        reportedHeight = height
+        channel.invokeMethod(
+            "keyboardWillChange",
+            mapOf("height" to height / density.toDouble(), "durationMs" to durationMs),
+        )
+    }
+
+    /** Reports an open keyboard that changed height in place, which starts no insets animation. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun reportUnanimatedChange(view: View) {
+        if (controller != null || controlPending || reportedHeight == 0) return
+        val height = restingKeyboardHeight(view)
+        // Hiding is always left to the animation: a controlled finish passes through a stray 0.
+        if (height > 0 && height != reportedHeight) reportTarget(height, 0)
+    }
+
     @RequiresApi(Build.VERSION_CODES.R)
     private fun attachTracker(activity: Activity) {
         detachTracker()
-        val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        // Not the content view: FlutterActivity calls setContentView after plugins attach, which empties it.
+        val decor = activity.window.decorView as? ViewGroup ?: return
         val view = View(activity)
         view.setWindowInsetsAnimationCallback(
             object : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
@@ -195,22 +225,18 @@ class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
                     // A controlled animation is driven from Dart, which already knows its target.
                     if (isIme && controller == null && !controlPending) {
                         // In onStart the root insets already hold the animation's end state.
-                        val insets = view.rootWindowInsets
-                        val visible = insets?.isVisible(WindowInsets.Type.ime()) ?: false
-                        val pixels = if (visible) insets.getInsets(WindowInsets.Type.ime()).bottom else 0
-                        channel.invokeMethod(
-                            "keyboardWillChange",
-                            mapOf(
-                                "height" to pixels / density.toDouble(),
-                                "durationMs" to animation.durationMillis,
-                            ),
-                        )
+                        reportTarget(restingKeyboardHeight(view), animation.durationMillis)
                     }
                     return bounds
                 }
             },
         )
-        content.addView(view, ViewGroup.LayoutParams(0, 0))
+        view.setOnApplyWindowInsetsListener { _, insets ->
+            // Posted, because the content is laid out for the new insets only after they are dispatched.
+            view.post { reportUnanimatedChange(view) }
+            insets
+        }
+        decor.addView(view, ViewGroup.LayoutParams(0, 0))
         tracker = view
     }
 
@@ -218,5 +244,6 @@ class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
         val view = tracker ?: return
         (view.parent as? ViewGroup)?.removeView(view)
         tracker = null
+        reportedHeight = 0
     }
 }
