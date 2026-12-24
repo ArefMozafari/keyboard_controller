@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.2
 
 - Android with Flutter 3.52: the newest message rests above the composer again in apps that do not
   draw behind the navigation bar.
