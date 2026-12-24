@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,6 +103,12 @@ void main() {
     testWidgets('should move the view inset with a dragged keyboard', (
       tester,
     ) async {
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        markTestSkipped(
+          'UIKit drags the keyboard on iOS and never sees touches simulated in Flutter.',
+        );
+        return;
+      }
       await tester.pumpWidget(const ExampleApp());
       await tester.pumpAndSettle();
       await tester.tap(find.text('Messenger'));
