@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:keyboard_controller/keyboard_controller.dart';
@@ -136,6 +137,81 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       await waitUntil(tester, () => viewInset(tester) < 1);
     });
+
+    testWidgets(
+      'should announce the open height before the keyboard gets there',
+      (tester) async {
+        await tester.pumpWidget(const ExampleApp());
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Messenger'));
+        await tester.pumpAndSettle();
+        final keyboard = KeyboardScope.of(
+          tester.element(find.byType(Composer)),
+        );
+        double? heightWhenAnnounced;
+        void recordAnnouncement() =>
+            heightWhenAnnounced ??= keyboard.height.value;
+        keyboard.targetHeight.addListener(recordAnnouncement);
+
+        await tester.tap(find.byType(TextField));
+        await waitUntil(tester, () => viewInset(tester) > 100);
+        final openHeight = await waitForSteadyInset(tester);
+        keyboard.targetHeight.removeListener(recordAnnouncement);
+        debugPrint(
+          'DEVICE announcedAt=$heightWhenAnnounced openHeight=$openHeight '
+          'target=${keyboard.targetHeight.value} phase=${keyboard.phase.value.name}',
+        );
+
+        expect(heightWhenAnnounced, lessThan(openHeight / 2));
+        expect(
+          keyboard.targetHeight.value,
+          closeTo(openHeight, layoutTolerance),
+        );
+        expect(keyboard.phase.value, KeyboardPhase.open);
+      },
+    );
+
+    testWidgets(
+      'should update the target when the open keyboard changes height without animating',
+      (tester) async {
+        await tester.pumpWidget(const ExampleApp());
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Messenger'));
+        await tester.pumpAndSettle();
+        final keyboard = KeyboardScope.of(
+          tester.element(find.byType(Composer)),
+        );
+        await tester.tap(find.byType(TextField));
+        await waitUntil(tester, () => viewInset(tester) > 100);
+        final openHeight = await waitForSteadyInset(tester);
+
+        // Without the navigation bar the app's view grows behind the keyboard, which stays put.
+        addTearDown(
+          () => SystemChrome.setEnabledSystemUIMode(
+            SystemUiMode.manual,
+            overlays: SystemUiOverlay.values,
+          ),
+        );
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        final changedHeight = await waitForSteadyInset(tester);
+        debugPrint(
+          'DEVICE openHeight=$openHeight changedHeight=$changedHeight '
+          'target=${keyboard.targetHeight.value} phase=${keyboard.phase.value.name}',
+        );
+        if ((changedHeight - openHeight).abs() < layoutTolerance) {
+          markTestSkipped(
+            'Edge-to-edge apps already extend behind the navigation bar; run with targetSdk 34.',
+          );
+          return;
+        }
+
+        expect(
+          keyboard.targetHeight.value,
+          closeTo(changedHeight, layoutTolerance),
+        );
+        expect(keyboard.phase.value, KeyboardPhase.open);
+      },
+    );
 
     testWidgets('should pin the sent prompt and stop scrolling at it', (
       tester,
