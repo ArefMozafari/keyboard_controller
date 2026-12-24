@@ -172,6 +172,29 @@ class _KeyboardChatViewState extends State<KeyboardChatView> {
     _padding.value = _composerHeight.value + _safeBottom + _keyboardPadding;
   }
 
+  // [held] is the padding a persistent lift keeps.
+  double _nextKeyboardPadding({required double held}) {
+    return switch (widget.liftBehavior) {
+      KeyboardLiftBehavior.always || KeyboardLiftBehavior.whenAtEnd => _rawKeyboardPadding,
+      KeyboardLiftBehavior.persistent => math.max(_rawKeyboardPadding, held),
+      KeyboardLiftBehavior.never => 0,
+    };
+  }
+
+  // The keyboard padding starts at the top of the safe area, so it has to be measured again when
+  // the safe area changes while the keyboard is open.
+  void _applySafeBottom(double safeBottom) {
+    final safeDelta = safeBottom - _safeBottom;
+    if (safeDelta == 0) return;
+    _safeBottom = safeBottom;
+    final held = _keyboardPadding == 0 ? 0.0 : _keyboardPadding - safeDelta;
+    final next = _nextKeyboardPadding(held: held);
+    final delta = safeDelta + next - _keyboardPadding;
+    if (_liftsInHistory(delta) && !_atEnd) _addPendingLift(delta);
+    _keyboardPadding = next;
+    _updatePadding();
+  }
+
   void _checkInsetNotConsumed() {
     final view = _view;
     if (!mounted || view == null) return;
@@ -202,12 +225,7 @@ class _KeyboardChatViewState extends State<KeyboardChatView> {
       }
       return true;
     }());
-    final raw = _rawKeyboardPadding;
-    final double next = switch (widget.liftBehavior) {
-      KeyboardLiftBehavior.always || KeyboardLiftBehavior.whenAtEnd => raw,
-      KeyboardLiftBehavior.persistent => math.max(raw, _keyboardPadding),
-      KeyboardLiftBehavior.never => 0,
-    };
+    final next = _nextKeyboardPadding(held: _keyboardPadding);
     final delta = next - _keyboardPadding;
     if (delta == 0) return;
     if (_liftsInHistory(delta) && !_atEnd) _addPendingLift(delta);
@@ -331,10 +349,9 @@ class _KeyboardChatViewState extends State<KeyboardChatView> {
   Widget build(BuildContext context) {
     final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
     if (safeBottom != _safeBottom) {
-      _safeBottom = safeBottom;
       // Padding listeners rebuild slivers, which cannot happen during this build.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _updatePadding();
+        if (mounted) _applySafeBottom(safeBottom);
       });
     }
     _view = View.of(context);
