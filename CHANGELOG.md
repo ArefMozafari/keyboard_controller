@@ -2,6 +2,7 @@
 
 - Android with Flutter 3.52: the newest message rests above the composer again in apps that do not
   draw behind the navigation bar.
+- Android with Flutter 3.52: `MediaQuery` view insets follow a dragged keyboard again.
 
 ## 0.1.1
 

@@ -70,6 +70,17 @@ class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
 
     override fun onDetachedFromActivityForConfigChanges() = onDetachedFromActivity()
 
+    /**
+     * How far the controlled keyboard is from open (0) to closed (1) at [pixels] above the content's bottom.
+     *
+     * Flutter 3.52 and later place `viewInsets` by this fraction, not by the inset.
+     */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun closedFraction(controller: WindowInsetsAnimationController, pixels: Int): Float {
+        val open = controller.shownStateInsets.bottom - controlledInsetOffset
+        return if (open > 0) (1f - pixels.toFloat() / open).coerceIn(0f, 1f) else 0f
+    }
+
     override fun onMethodCall(call: MethodCall, result: Result) {
         when (call.method) {
             // Inset control, and so interactive dismiss, needs API 30.
@@ -81,11 +92,13 @@ class KeyboardControllerPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val height = call.argument<Number>("height")?.toFloat() ?: 0f
                     val pixels = (height * density).roundToInt()
-                    controller?.setInsetsAndAlpha(
-                        Insets.of(0, 0, 0, if (pixels > 0) pixels + controlledInsetOffset else 0),
-                        1f,
-                        0f,
-                    )
+                    controller?.let {
+                        it.setInsetsAndAlpha(
+                            Insets.of(0, 0, 0, if (pixels > 0) pixels + controlledInsetOffset else 0),
+                            1f,
+                            closedFraction(it, pixels),
+                        )
+                    }
                 }
                 result.success(null)
             }

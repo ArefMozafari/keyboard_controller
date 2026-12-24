@@ -8,6 +8,9 @@ import 'package:keyboard_controller_example/main.dart';
 /// How far, in logical pixels, measured positions may be from the expected ones.
 const double layoutTolerance = 1.5;
 
+/// The height of Android's three-button navigation bar, in logical pixels.
+const double tallestNavigationBar = 48;
+
 /// How long to wait for the real keyboard to finish animating.
 const Duration keyboardTimeout = Duration(seconds: 5);
 
@@ -94,6 +97,45 @@ void main() {
         );
       },
     );
+
+    testWidgets('should move the view inset with a dragged keyboard', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ExampleApp());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Messenger'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(TextField));
+      await waitUntil(tester, () => viewInset(tester) > 100);
+      final open = await waitForSteadyInset(tester);
+      final keyboard = KeyboardScope.of(tester.element(find.byType(Composer)));
+
+      // The keyboard follows once the finger passes the composer's top.
+      final start = tester.getRect(find.byType(Composer)).topCenter;
+      final drag = await tester.startGesture(start - const Offset(0, 40));
+      for (var step = 0; step < 14; step++) {
+        await drag.moveBy(const Offset(0, 15));
+        await tester.pump(frameStep);
+      }
+      final dragged = await waitForSteadyInset(tester);
+      debugPrint(
+        'DEVICE open=$open draggedInset=$dragged height=${keyboard.height.value}',
+      );
+      expect(keyboard.height.value, inExclusiveRange(1, open - 20));
+      // Flutter before 3.52 counts the navigation bar in the inset of a moving keyboard.
+      expect(
+        dragged - keyboard.height.value,
+        inInclusiveRange(
+          -layoutTolerance,
+          tallestNavigationBar + layoutTolerance,
+        ),
+      );
+
+      await drag.up();
+      await waitForSteadyInset(tester);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await waitUntil(tester, () => viewInset(tester) < 1);
+    });
 
     testWidgets('should pin the sent prompt and stop scrolling at it', (
       tester,
