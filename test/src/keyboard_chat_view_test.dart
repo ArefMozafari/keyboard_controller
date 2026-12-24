@@ -55,6 +55,13 @@ class ChatHarness {
     await tester.pump();
   }
 
+  /// Changes the keyboard and the bottom safe area in one frame, as Android does.
+  Future<void> setInsets({required double keyboard, required double safeBottom}) async {
+    tester.view.viewPadding = FakeViewPadding(bottom: safeBottom * tester.view.devicePixelRatio);
+    addTearDown(tester.view.resetViewPadding);
+    await setKeyboard(keyboard);
+  }
+
   Future<void> scrollUp(double distance) async {
     await tester.drag(find.byKey(listKey), Offset(0, distance));
     await tester.pumpAndSettle();
@@ -504,6 +511,80 @@ void main() {
         final visible = clip.clipper!.getClip(clip.size);
 
         expect(visible.bottom, chat.screenHeight - safeBottom);
+      });
+
+      // Flutter 3.52 reports a bottom safe area on Android only while the keyboard animates when
+      // the app does not draw behind the navigation bar.
+      group('when the safe area is only there while the keyboard animates', () {
+        const safeBottom = 24.0;
+
+        Future<void> openKeyboard(ChatHarness chat) async {
+          await chat.setInsets(keyboard: keyboardHeight / 2, safeBottom: safeBottom);
+          await chat.setInsets(keyboard: keyboardHeight, safeBottom: safeBottom);
+          await chat.setInsets(keyboard: keyboardHeight, safeBottom: 0);
+        }
+
+        Future<void> closeKeyboard(ChatHarness chat) async {
+          await chat.setInsets(keyboard: keyboardHeight / 2, safeBottom: safeBottom);
+          await chat.setInsets(keyboard: 0, safeBottom: safeBottom);
+          await chat.setInsets(keyboard: 0, safeBottom: 0);
+        }
+
+        testWidgets('should rest the newest message on the composer', (tester) async {
+          final chat = ChatHarness(tester);
+          await chat.pump();
+
+          await openKeyboard(chat);
+          expect(chat.rectOf('m0').bottom, chat.listBottom - keyboardHeight);
+
+          await closeKeyboard(chat);
+          expect(chat.rectOf('m0').bottom, chat.listBottom);
+        });
+
+        testWidgets('should return history to where it was when always', (tester) async {
+          final chat = ChatHarness(tester);
+          await chat.pump(liftBehavior: KeyboardLiftBehavior.always);
+          await chat.scrollUp(200);
+          final before = chat.rectOf('m6');
+
+          await openKeyboard(chat);
+          expect(chat.rectOf('m6').top, before.top - keyboardHeight);
+
+          await closeKeyboard(chat);
+          expect(chat.rectOf('m6'), before);
+        });
+
+        testWidgets('should keep history still when whenAtEnd', (tester) async {
+          final chat = ChatHarness(tester);
+          await chat.pump(liftBehavior: KeyboardLiftBehavior.whenAtEnd);
+          await chat.scrollUp(200);
+          final before = chat.rectOf('m6');
+
+          await openKeyboard(chat);
+          expect(chat.rectOf('m6'), before);
+
+          await closeKeyboard(chat);
+          expect(chat.rectOf('m6'), before);
+        });
+
+        testWidgets('should keep the whole padding after close when persistent', (tester) async {
+          final chat = ChatHarness(tester);
+          await chat.pump(liftBehavior: KeyboardLiftBehavior.persistent);
+
+          await openKeyboard(chat);
+          await closeKeyboard(chat);
+
+          expect(chat.rectOf('m0').bottom, chat.listBottom - keyboardHeight);
+        });
+
+        testWidgets('should not pad for the keyboard when never', (tester) async {
+          final chat = ChatHarness(tester);
+          await chat.pump(liftBehavior: KeyboardLiftBehavior.never);
+
+          await openKeyboard(chat);
+
+          expect(chat.rectOf('m0').bottom, chat.listBottom);
+        });
       });
 
       testWidgets('should move the list up when the composer grows', (tester) async {

@@ -106,6 +106,8 @@ settle shortly after the inset stops changing, instead of at the start of the an
   messages above it.
 - Deleting a message, or changing its key, moves the messages above it by that message's
   height; keep `itemKey` stable.
+- On Android 15 and later with Flutter before 3.52, the reported height overshoots by the
+  navigation bar's height while the keyboard opens, in apps that do not draw behind that bar.
 - Use one `KeyboardScope` per app; a second scope takes over the native channel from the first.
 
 The example app in `example/` has a messenger screen and an AI chat screen with a simulated
