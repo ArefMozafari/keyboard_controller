@@ -111,9 +111,13 @@ class _KeyboardScopeState extends State<KeyboardScope>
   /// The settle length used when UIKit sends no target after a drag.
   static const Duration fallbackSettleDuration = Duration(milliseconds: 250);
 
+  /// How long a target may go unreached, past its animation, before the resting inset wins.
+  static const Duration missedTargetDelay = Duration(milliseconds: 500);
+
   VoidCallback? _settleListener;
   int _settleGeneration = 0;
   Timer? _restTimer;
+  Timer? _missedTargetTimer;
   Timer? _releaseTimer;
 
   // A superseded or cancelled settle must not run its completion: it would snap the height to a
@@ -153,6 +157,12 @@ class _KeyboardScopeState extends State<KeyboardScope>
     // Without native events the phase only settles once the inset stops changing.
     _restTimer?.cancel();
     _restTimer = Timer(restDelay, _model.settleWithoutTarget);
+    _watchForMissedTarget(Duration.zero);
+  }
+
+  void _watchForMissedTarget(Duration animation) {
+    _missedTargetTimer?.cancel();
+    _missedTargetTimer = Timer(animation + missedTargetDelay, _model.settleMissedTarget);
   }
 
   void _startSettle(KeyboardSettle settle) {
@@ -170,6 +180,7 @@ class _KeyboardScopeState extends State<KeyboardScope>
     _releaseTimer?.cancel();
     final settle = _model.applyTarget(height, duration);
     if (settle != null) _startSettle(settle);
+    _watchForMissedTarget(duration);
   }
 
   void _handleInteractive(double height) {
@@ -217,6 +228,7 @@ class _KeyboardScopeState extends State<KeyboardScope>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _restTimer?.cancel();
+    _missedTargetTimer?.cancel();
     _releaseTimer?.cancel();
     // Stopping the ticker below fires the settle's completion; it must not reach disposed state.
     _cancelSettle();
