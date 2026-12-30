@@ -173,6 +173,20 @@ class KeyboardModel {
   /// the scope calls this once the inset stops changing. Ignored once a native target arrived.
   void settleWithoutTarget() {
     if (_hasNativeTarget || _isDragging || _settling) return;
+    _restAtCurrentHeight();
+  }
+
+  /// Takes the current height as the target when the keyboard came to rest away from it.
+  ///
+  /// A native target can go unanswered: the keyboard hidden while the app was in the background
+  /// sends none, and a show can be called off before it moves. The phase would stay mid-cycle
+  /// until the next keyboard animation.
+  void settleMissedTarget() {
+    if (_isDragging || _settling || _isNear(_height.value, _targetHeight.value)) return;
+    _restAtCurrentHeight();
+  }
+
+  void _restAtCurrentHeight() {
     final current = _height.value;
     _targetHeight.value = current;
     if (current > heightTolerance) _openHeight = current;

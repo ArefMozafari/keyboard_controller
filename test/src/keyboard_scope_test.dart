@@ -124,6 +124,43 @@ void main() {
       expect(keyboard.targetHeight.value, openHeight);
     });
 
+    testWidgets(
+      'should end in ${KeyboardPhase.closed} when the keyboard hides with no native event',
+      (tester) async {
+        await pumpScope(tester);
+        await sendFromNative('keyboardWillChange', {'height': openHeight, 'durationMs': 250});
+        tester.view.viewInsets = FakeViewPadding(bottom: openHeight * tester.view.devicePixelRatio);
+        addTearDown(tester.view.resetViewInsets);
+        await tester.pump();
+        expect(keyboard.phase.value, equals(KeyboardPhase.open));
+
+        // The keyboard goes, and no native event says so.
+        tester.view.resetViewInsets();
+        await tester.pump();
+        expect(keyboard.phase.value, equals(KeyboardPhase.closing));
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(keyboard.phase.value, equals(KeyboardPhase.closed));
+        expect(keyboard.targetHeight.value, equals(0));
+      },
+    );
+
+    testWidgets(
+      'should end in ${KeyboardPhase.closed} when a native show never moves the keyboard',
+      (tester) async {
+        await pumpScope(tester);
+        await sendFromNative('keyboardWillChange', {'height': openHeight, 'durationMs': 250});
+
+        // The animation gets its own length, and more, before the target is given up.
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(keyboard.phase.value, equals(KeyboardPhase.opening));
+        expect(keyboard.targetHeight.value, equals(openHeight));
+
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(keyboard.phase.value, equals(KeyboardPhase.closed));
+      },
+    );
+
     testWidgets('should keep the keyboard open when it reopens during a dismiss settle', (
       tester,
     ) async {

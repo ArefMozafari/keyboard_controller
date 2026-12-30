@@ -174,6 +174,34 @@ void main() {
       expect(model.targetHeight.value, openHeight);
     });
 
+    test(
+      'settleMissedTarget should keep ${KeyboardPhase.dragging} while a finger holds the keyboard',
+      () {
+        model.applyTarget(openHeight, animationDuration);
+        model.applyViewInset(openHeight);
+        model.beginInteractive();
+        model.applyInteractive(120);
+
+        model.settleMissedTarget();
+
+        expect(model.phase.value, equals(KeyboardPhase.dragging));
+        expect(model.targetHeight.value, equals(openHeight));
+      },
+    );
+
+    test('settleMissedTarget should keep the target while a settle runs', () {
+      model.applyTarget(openHeight, animationDuration);
+      model.applyViewInset(openHeight);
+      model.beginInteractive();
+      model.applyInteractive(120);
+      model.applyTarget(0, animationDuration);
+
+      model.settleMissedTarget();
+
+      expect(model.phase.value, equals(KeyboardPhase.closing));
+      expect(model.height.value, equals(120));
+    });
+
     test('should ignore a second target while settling', () {
       model.applyTarget(openHeight, animationDuration);
       model.applyViewInset(openHeight);
